@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@vitejs/plugin-react": "^4.3.4",
-    "vite": "^6.0.7",
+    "vite": "^8.0.13",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
