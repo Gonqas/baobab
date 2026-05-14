@@ -1,0 +1,25 @@
+{
+  "name": "baobab",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Open-source local digital signage for TVs and office displays.",
+  "workspaces": [
+    "backend",
+    "admin",
+    "desktop"
+  ],
+  "scripts": {
+    "install:all": "npm install",
+    "dev:backend": "npm run dev --workspace baobab-backend",
+    "dev:admin": "npm run dev --workspace baobab-admin",
+    "build": "npm run build --workspace baobab-admin",
+    "seed": "npm run seed --workspace baobab-backend",
+    "backup": "npm run backup --workspace baobab-backend",
+    "start:local": "npm run start --workspace baobab-backend",
+    "desktop:dev": "npm run dev --workspace baobab-desktop",
+    "desktop:package": "npm run package --workspace baobab-desktop",
+    "desktop:dist": "npm run dist --workspace baobab-desktop",
+    "videos:optimize": "powershell -NoProfile -ExecutionPolicy Bypass -File ops/video/optimize-baobab-videos.ps1",
+    "validate": "npm run validate --workspace baobab-backend && npm run build --workspace baobab-admin && node --check tv-app/js/player.js"
+  }
+}

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Baobab</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <strong class="brand-logo">Baobab</strong>
+          <div>
+            <strong>Baobab</strong>
+            <span id="serverText">Comprobando sistema...</span>
+          </div>
+        </div>
+        <button id="openToolsBtn">TVs y copias</button>
+        <button id="openBrowserBtn">Abrir en navegador</button>
+        <button id="settingsBtn">Ajustes</button>
+        <button id="helpBtn">Ayuda</button>
+      </header>
+
+      <section class="workspace">
+        <aside class="tools-panel" id="toolsPanel">
+          <div class="tools-header">
+            <div>
+              <h2>TVs y herramientas</h2>
+              <p>Usa esto solo cuando necesites copiar URLs, guardar copias o revisar el sistema.</p>
+            </div>
+            <button id="closeToolsBtn" class="icon-button">Cerrar</button>
+          </div>
+          <section class="system-summary">
+            <h2>Estado</h2>
+            <div class="server-pill" id="serverPill">
+              <span class="dot"></span>
+              <span id="serverStatusText">Comprobando...</span>
+            </div>
+            <label class="ip-select">
+              IP local
+              <select id="ipSelect"></select>
+            </label>
+          </section>
+          <section>
+            <h2>Pantallas</h2>
+            <p class="panel-note">Copia estas URLs para ponerlas en las Smart TVs.</p>
+            <div id="screenList" class="screen-list"></div>
+          </section>
+
+          <section class="daily-guide">
+            <h2>Uso diario</h2>
+            <ol>
+              <li>Sube los videos en la zona central.</li>
+              <li>Anadelos a una playlist y ordenalos.</li>
+              <li>Asigna la playlist a cada TV.</li>
+            </ol>
+          </section>
+
+          <section class="tool-actions">
+            <h2>Sistema</h2>
+            <button id="startBtn">Encender sistema</button>
+            <button id="restartBtn">Reiniciar sistema</button>
+            <button id="stopBtn" class="secondary">Apagar sistema</button>
+            <button id="diagnosticsBtn" class="secondary">Revisar estado</button>
+          </section>
+
+          <section class="tool-actions">
+            <h2>Archivos</h2>
+            <button id="backupBtn">Guardar copia</button>
+            <button id="optimizeVideosBtn">Preparar videos para TV</button>
+            <button id="backupFolderBtn" class="secondary">Ver copias guardadas</button>
+            <button id="mediaFolderBtn" class="secondary">Ver videos guardados</button>
+          </section>
+        </aside>
+        <div class="drawer-backdrop" id="drawerBackdrop"></div>
+
+        <section class="admin-area">
+          <div id="offlineView" class="offline-view">
+            <div>
+              <h1>Servidor detenido</h1>
+              <p>El panel no esta listo todavia. Pulsa encender sistema y la aplicacion preparara todo automaticamente.</p>
+              <div class="offline-actions">
+                <button id="offlineStartBtn">Encender sistema</button>
+                <button id="retryBtn" class="secondary">Reintentar conexion</button>
+              </div>
+            </div>
+          </div>
+          <webview id="adminView" partition="persist:baobab-admin" allowpopups></webview>
+        </section>
+      </section>
+    </main>
+
+    <dialog id="settingsDialog">
+      <form method="dialog" id="settingsForm" class="modal-card">
+        <header>
+          <h2>Ajustes</h2>
+          <button value="cancel" class="icon-button">Cerrar</button>
+        </header>
+        <label>
+          Puerto
+          <input name="port" id="configPort" type="number" min="1" max="65535" />
+        </label>
+        <label>
+          Usuario admin
+          <input name="adminUser" id="configAdminUser" type="text" />
+        </label>
+        <label>
+          Contrasena admin
+          <input name="adminPassword" id="configAdminPassword" type="text" />
+        </label>
+        <label>
+          URL para las TVs
+          <input name="publicBaseUrl" id="configPublicBaseUrl" type="text" />
+        </label>
+        <label>
+          Carpeta donde se guardan los videos
+          <input name="mediaDir" id="configMediaDir" type="text" />
+        </label>
+        <label>
+          Tamano maximo de subida (MB)
+          <input name="maxUploadMb" id="configMaxUploadMb" type="number" min="50" />
+        </label>
+        <footer>
+          <button value="cancel" class="secondary">Cancelar</button>
+          <button id="saveSettingsBtn" value="default">Guardar y reiniciar</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="helpDialog">
+      <div class="modal-card">
+        <header>
+          <h2>Ayuda rapida</h2>
+          <button id="closeHelpBtn" class="icon-button">Cerrar</button>
+        </header>
+        <p>La zona central es el panel completo. Desde ahi puedes subir videos, crear playlists, ordenar contenido y asignarlo a las pantallas.</p>
+        <p>Para el uso diario: sube videos, entra en Playlists, anade los videos y despues asigna la playlist desde Pantallas.</p>
+        <p>Para conectar una TV, copia su URL desde la lista de pantallas y ponla en el navegador o launcher de la TV.</p>
+        <p>Si algo no responde, pulsa Reiniciar sistema. Los detalles estan en Revisar estado.</p>
+      </div>
+    </dialog>
+
+    <dialog id="diagnosticsDialog">
+      <div class="modal-card diagnostics-modal">
+        <header>
+          <h2>Diagnostico</h2>
+          <button id="closeDiagnosticsBtn" class="icon-button">Cerrar</button>
+        </header>
+        <dl>
+          <div>
+            <dt>Estado</dt>
+            <dd id="diagnosticsStatusValue">-</dd>
+          </div>
+          <div>
+            <dt>Puerto</dt>
+            <dd id="portValue">4000</dd>
+          </div>
+          <div>
+            <dt>Panel web</dt>
+            <dd id="adminUrlValue">-</dd>
+          </div>
+        </dl>
+        <pre id="logsBox"></pre>
+        <footer>
+          <button id="copyLogsBtn" type="button" class="secondary">Copiar diagnostico</button>
+          <button id="diagnosticsRestartBtn" type="button">Reiniciar sistema</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <dialog id="optimizeDialog">
+      <div class="modal-card diagnostics-modal">
+        <header>
+          <h2>Preparando videos para TV</h2>
+          <button id="closeOptimizeBtn" class="icon-button">Cerrar</button>
+        </header>
+        <p id="optimizeStatusText">Selecciona una carpeta y espera a que termine. Puedes seguir viendo el progreso aqui.</p>
+        <pre id="optimizeProgressBox"></pre>
+        <footer>
+          <button id="openOptimizedFolderBtn" type="button" class="secondary" disabled>Abrir carpeta final</button>
+          <button id="copyOptimizeLogsBtn" type="button">Copiar progreso</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <script src="./renderer.js"></script>
+  </body>
+</html>

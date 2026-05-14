@@ -1,0 +1,140 @@
+@font-face {
+  font-family: "Satoshi";
+  src: url("../fonts/Satoshi-Regular.woff2") format("woff2");
+  font-weight: 400;
+}
+
+@font-face {
+  font-family: "Satoshi";
+  src: url("../fonts/Satoshi-Bold.woff2") format("woff2");
+  font-weight: 700;
+}
+
+:root {
+  --fit-mode: cover;
+  --transition-ms: 500ms;
+  background: #000;
+  color: #fff;
+  font-family: "Satoshi", Arial, Helvetica, sans-serif;
+  cursor: none;
+  user-select: none;
+}
+
+* {
+  box-sizing: border-box;
+  cursor: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html,
+body,
+.player-root {
+  width: 100%;
+  height: 100%;
+  min-width: 100%;
+  min-height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #000;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+.player-root {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  isolation: isolate;
+}
+
+.video-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-fit: var(--fit-mode);
+  object-position: center center;
+  background: #000;
+  opacity: 0;
+  transition: opacity var(--transition-ms) ease;
+  z-index: 1;
+  border: 0;
+  outline: 0;
+  transform: translateZ(0);
+  will-change: opacity;
+}
+
+.video-layer.is-visible {
+  opacity: 1;
+  z-index: 2;
+}
+
+.waiting-screen {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  gap: 1.25rem;
+  padding: 4vw;
+  text-align: center;
+  background: #000;
+  opacity: 0;
+  transition: opacity 380ms ease;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.waiting-screen.is-visible {
+  opacity: 1;
+}
+
+.brand {
+  display: grid;
+  gap: 0.55rem;
+  justify-items: center;
+}
+
+.brand-mark {
+  color: #fff;
+  font-size: clamp(64px, 11vw, 156px);
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 0.9;
+}
+
+.brand small {
+  color: #c9ae68;
+  font-size: 22px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+
+#statusText {
+  align-self: start;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 24px;
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .brand small {
+    font-size: 16px;
+  }
+
+  #statusText {
+    font-size: 18px;
+  }
+}
+
+@media (width: 1920px) and (height: 1080px) {
+  .brand-mark {
+    font-size: 140px;
+  }
+
+  .brand small {
+    font-size: 22px;
+  }
+}

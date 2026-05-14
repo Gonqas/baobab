@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#000000" />
+    <title>Baobab Player</title>
+    <link rel="stylesheet" href="css/player.css?v=0.1.0" />
+  </head>
+  <body>
+    <main id="playerRoot" class="player-root" aria-label="Baobab player">
+      <video id="videoA" class="video-layer" autoplay playsinline webkit-playsinline muted preload="none" disablepictureinpicture controlslist="nodownload nofullscreen noremoteplayback"></video>
+      <video id="videoB" class="video-layer" playsinline webkit-playsinline muted preload="none" disablepictureinpicture controlslist="nodownload nofullscreen noremoteplayback"></video>
+      <section id="waiting" class="waiting-screen is-visible" aria-live="polite">
+        <div class="brand">
+          <strong class="brand-mark">Baobab</strong>
+          <small>Digital signage</small>
+        </div>
+        <p id="statusText">Preparando contenido...</p>
+      </section>
+    </main>
+    <script src="js/config.js?v=0.1.0"></script>
+    <script src="js/player.js?v=0.1.0"></script>
+  </body>
+</html>

@@ -1,0 +1,97 @@
+{
+  "name": "baobab-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Desktop app for Baobab local digital signage.",
+  "main": "src/main.js",
+  "author": "Baobab contributors",
+  "scripts": {
+    "dev": "electron .",
+    "build": "npm run build --prefix ../admin",
+    "prepare-runtime": "node scripts/prepare-runtime.js",
+    "package": "npm run prepare-runtime && electron-builder --win --dir",
+    "dist": "npm run build && npm run prepare-runtime && electron-builder --win nsis && node scripts/publish-installer.js"
+  },
+  "dependencies": {
+    "electron-is-dev": "^3.0.1",
+    "ffmpeg-static": "^5.3.0"
+  },
+  "devDependencies": {
+    "electron": "42.0.1",
+    "electron-builder": "26.8.1"
+  },
+  "build": {
+    "appId": "org.baobab.signage",
+    "productName": "Baobab",
+    "artifactName": "Baobab-Setup-${version}.${ext}",
+    "directories": {
+      "output": "release-windows"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend",
+        "to": "baobab/backend",
+        "filter": [
+          "**/*",
+          "!node_modules/**",
+          "!storage/db/**",
+          "!storage/media/**",
+          "!storage/backups/**",
+          "!.env"
+        ]
+      },
+      {
+        "from": "../admin/dist",
+        "to": "baobab/admin/dist"
+      },
+      {
+        "from": "../tv-app",
+        "to": "baobab/tv-app"
+      },
+      {
+        "from": "../ops/video",
+        "to": "baobab/ops/video"
+      },
+      {
+        "from": "build/runtime/node.exe",
+        "to": "baobab/runtime/node.exe"
+      },
+      {
+        "from": "../node_modules/ffmpeg-static/ffmpeg.exe",
+        "to": "baobab/tools/ffmpeg/ffmpeg.exe"
+      },
+      {
+        "from": "../backend/node_modules",
+        "to": "baobab/backend/node_modules",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "verifyUpdateCodeSignature": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Baobab",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}
