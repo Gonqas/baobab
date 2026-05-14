@@ -1,5 +1,9 @@
 # Baobab
 
+[![CI](https://github.com/Gonqas/baobab/actions/workflows/ci.yml/badge.svg)](https://github.com/Gonqas/baobab/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Windows installer](https://img.shields.io/github/v/release/Gonqas/baobab?label=Windows%20installer)](https://github.com/Gonqas/baobab/releases)
+
 Baobab is an open-source local digital signage system for TVs, office screens, storefront displays and internal monitors.
 
 It runs on your own computer or local server: no paid cloud, no Firebase, no AWS requirement. Upload videos, create playlists, assign them to screens and open a player URL on each TV.
@@ -17,6 +21,14 @@ It runs on your own computer or local server: no paid cloud, no Firebase, no AWS
 - Playback heartbeat and diagnostics.
 - Local backups.
 - Optional Windows desktop app with an embedded admin panel.
+
+## Download
+
+For non-technical Windows users, download the latest installer from:
+
+[GitHub Releases](https://github.com/Gonqas/baobab/releases)
+
+Developers can install from source using the steps below.
 
 Uploaded videos are stored as files in `backend/storage/media`. They are not stored inside SQLite.
 
@@ -42,6 +54,14 @@ baobab/
 ├── ops/       Operational helper scripts
 └── .github/   CI, release workflow and issue templates
 ```
+
+More documentation:
+
+- [Windows installer guide](docs/WINDOWS-INSTALLER.md)
+- [TV compatibility guide](docs/TV-COMPATIBILITY.md)
+- [Troubleshooting guide](docs/TROUBLESHOOTING.md)
+- [Roadmap](ROADMAP.md)
+- [Changelog](CHANGELOG.md)
 
 ## Quick Local Install
 
