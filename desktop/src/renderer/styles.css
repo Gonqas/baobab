@@ -304,6 +304,11 @@ button.small {
   font-size: 0.78rem;
 }
 
+.screen-profile {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
 .screen-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

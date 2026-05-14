@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { config } from './config.js';
+import { DEFAULT_TV_PROFILE } from './tvProfiles.js';
 
 fs.mkdirSync(path.dirname(config.databasePath), { recursive: true });
 fs.mkdirSync(config.mediaDir, { recursive: true });
@@ -37,6 +38,8 @@ export function initDb() {
       tvReady INTEGER NOT NULL DEFAULT 0,
       optimizationStatus TEXT NOT NULL DEFAULT 'unknown',
       optimizationMessage TEXT,
+      compatibilityStatus TEXT NOT NULL DEFAULT 'unknown',
+      compatibilityIssues TEXT,
       optimizedAt TEXT,
       thumbnailFilename TEXT,
       createdAt TEXT NOT NULL,
@@ -57,6 +60,9 @@ export function initDb() {
       name TEXT NOT NULL,
       key TEXT NOT NULL UNIQUE,
       assignedPlaylistId TEXT,
+      playbackProfile TEXT NOT NULL DEFAULT '${DEFAULT_TV_PROFILE}',
+      objectFit TEXT NOT NULL DEFAULT 'cover',
+      blobPlayback TEXT NOT NULL DEFAULT 'auto',
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL,
       FOREIGN KEY (assignedPlaylistId) REFERENCES playlists(id) ON DELETE SET NULL
@@ -84,6 +90,9 @@ export function initDb() {
       playlistName TEXT,
       currentItemId TEXT,
       currentTitle TEXT,
+      currentVideoUrl TEXT,
+      playbackProfile TEXT,
+      ipAddress TEXT,
       userAgent TEXT,
       appVersion TEXT,
       lastSeenAt TEXT NOT NULL,
@@ -113,8 +122,16 @@ export function initDb() {
   ensureColumn('videos', 'tvReady', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('videos', 'optimizationStatus', "TEXT NOT NULL DEFAULT 'unknown'");
   ensureColumn('videos', 'optimizationMessage', 'TEXT');
+  ensureColumn('videos', 'compatibilityStatus', "TEXT NOT NULL DEFAULT 'unknown'");
+  ensureColumn('videos', 'compatibilityIssues', 'TEXT');
   ensureColumn('videos', 'optimizedAt', 'TEXT');
   ensureColumn('player_heartbeats', 'appVersion', 'TEXT');
+  ensureColumn('player_heartbeats', 'currentVideoUrl', 'TEXT');
+  ensureColumn('player_heartbeats', 'playbackProfile', 'TEXT');
+  ensureColumn('player_heartbeats', 'ipAddress', 'TEXT');
+  ensureColumn('screens', 'playbackProfile', `TEXT NOT NULL DEFAULT '${DEFAULT_TV_PROFILE}'`);
+  ensureColumn('screens', 'objectFit', "TEXT NOT NULL DEFAULT 'cover'");
+  ensureColumn('screens', 'blobPlayback', "TEXT NOT NULL DEFAULT 'auto'");
 }
 
 function ensureColumn(table, column, definition) {
@@ -142,6 +159,8 @@ export function mapVideo(row, req) {
     tvReady: Boolean(row.tvReady),
     optimizationStatus: row.optimizationStatus || 'unknown',
     optimizationMessage: row.optimizationMessage || null,
+    compatibilityStatus: row.compatibilityStatus || 'unknown',
+    compatibilityIssues: parseJsonArray(row.compatibilityIssues),
     optimizedAt: row.optimizedAt || null,
     thumbnailUrl: row.thumbnailFilename ? buildMediaUrl(req, row.thumbnailFilename) : null,
     url: buildMediaUrl(req, row.filename),
@@ -171,4 +190,14 @@ export function buildRequestMediaUrl(req, filename) {
 
 export function buildPlayerUrl(req, screenKey) {
   return `${buildBaseUrl(req)}/player/${encodeURIComponent(screenKey)}`;
+}
+
+function parseJsonArray(value) {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_error) {
+    return [];
+  }
 }

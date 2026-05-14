@@ -1,0 +1,45 @@
+name: TV playback problem
+description: Use this when videos play on a computer but not on a TV.
+title: "[TV playback]: "
+labels: ["tv-playback", "compatibility"]
+body:
+  - type: input
+    id: tv
+    attributes:
+      label: TV model and platform
+      placeholder: "Samsung Tizen, LG webOS, Android TV, browser version..."
+    validations:
+      required: true
+  - type: dropdown
+    id: profile
+    attributes:
+      label: Baobab TV profile
+      options:
+        - Samsung Tizen / MagicInfo / URL Launcher
+        - LG webOS
+        - Android TV / Chromium
+        - Normal browser
+        - Low-power TV
+        - Optional blob mode
+        - Direct streaming
+        - Not sure
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Admin diagnostics
+      description: Copy what Baobab shows under Diagnostics for this screen.
+      placeholder: "TV connects, playlist downloaded, media request, 206 Partial Content, codec, last error..."
+    validations:
+      required: true
+  - type: textarea
+    id: video
+    attributes:
+      label: Video details
+      description: Include codec, resolution, fps, bitrate and whether Baobab says it is compatible.
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What does the TV show?
+      placeholder: "Black screen, first frame flash, waiting screen, freezes after one video..."
+    validations:
+      required: true

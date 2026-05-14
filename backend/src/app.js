@@ -11,12 +11,20 @@ import { config } from './config.js';
 import { buildMediaUrl, buildPlayerUrl, buildRequestMediaUrl, db, createId, mapVideo, nowIso } from './db.js';
 import { createBackup, listBackups } from './backup.js';
 import { analyzeVideo, optimizeVideoForTv } from './videoProcessing.js';
+import {
+  buildPlayerSettings,
+  listTvProfiles,
+  normalizeBlobPlayback,
+  normalizeObjectFit,
+  normalizeTvProfile
+} from './tvProfiles.js';
 
 const allowedMimeTypes = new Set(['video/mp4', 'video/webm']);
 const allowedThumbnailTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const tvAppDir = path.join(config.projectRoot, 'tv-app');
 const adminDistDir = path.join(config.projectRoot, 'admin', 'dist');
 const thumbnailDir = path.join(config.mediaDir, 'thumbnails');
+const mediaEventThrottle = new Map();
 
 function requireAuth(req, res, next) {
   if (req.session?.user) return next();
@@ -66,6 +74,113 @@ function parseDetails(value) {
   }
 }
 
+function parseIssues(value) {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_error) {
+    return [];
+  }
+}
+
+function mapScreen(row, req) {
+  const profileId = normalizeTvProfile(row.playbackProfile);
+  return {
+    ...row,
+    playbackProfile: profileId,
+    objectFit: normalizeObjectFit(row.objectFit),
+    blobPlayback: normalizeBlobPlayback(row.blobPlayback),
+    playerProfile: buildPlayerSettings(row).profile,
+    playerUrl: buildPlayerUrl(req, row.key)
+  };
+}
+
+function mediaUrlForPlayer(req, filename, screenKey, itemId) {
+  const url = new URL(buildRequestMediaUrl(req, filename));
+  url.searchParams.set('screen', screenKey);
+  if (itemId) url.searchParams.set('item', itemId);
+  return url.toString();
+}
+
+function requestIp(req) {
+  return String(req.ip || req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+}
+
+function insertPlayerEvent({ screenKey, level = 'info', type, message, details }) {
+  try {
+    db.prepare(`
+      INSERT INTO player_events (id, screenKey, level, type, message, details, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      createId('evt'),
+      String(screenKey || '').slice(0, 120),
+      String(level || 'info').slice(0, 20),
+      String(type || 'player').slice(0, 60),
+      String(message || 'Player event').slice(0, 400),
+      details ? JSON.stringify(details).slice(0, 3000) : null,
+      nowIso()
+    );
+  } catch (error) {
+    console.warn('No se pudo registrar evento del reproductor:', error.message);
+  }
+}
+
+function shouldLogMediaRequest(screenKey, itemId, statusCode) {
+  const now = Date.now();
+  const key = `${screenKey}:${itemId || 'unknown'}:${statusCode}`;
+  const last = mediaEventThrottle.get(key) || 0;
+  if (now - last < 30000) return false;
+  mediaEventThrottle.set(key, now);
+  if (mediaEventThrottle.size > 500) {
+    for (const [candidate, timestamp] of mediaEventThrottle.entries()) {
+      if (now - timestamp > 120000) mediaEventThrottle.delete(candidate);
+    }
+  }
+  return true;
+}
+
+function updateVideoRowFromAnalysis(video, stored, analysis, timestamp) {
+  db.prepare(`
+    UPDATE videos SET
+      filename = ?,
+      mimeType = ?,
+      size = ?,
+      duration = ?,
+      videoCodec = ?,
+      width = ?,
+      height = ?,
+      fps = ?,
+      bitrate = ?,
+      tvReady = ?,
+      optimizationStatus = ?,
+      optimizationMessage = ?,
+      compatibilityStatus = ?,
+      compatibilityIssues = ?,
+      optimizedAt = ?,
+      updatedAt = ?
+    WHERE id = ?
+  `).run(
+    stored.filename,
+    stored.mimeType,
+    stored.size,
+    analysis?.duration || video.duration || null,
+    analysis?.videoCodec || null,
+    analysis?.width || null,
+    analysis?.height || null,
+    analysis?.fps || null,
+    analysis?.bitrate || null,
+    analysis?.tvReady ? 1 : 0,
+    analysis?.optimizationStatus || 'unknown',
+    analysis?.optimizationMessage || null,
+    analysis?.compatibilityStatus || 'unknown',
+    JSON.stringify(analysis?.compatibilityIssues || []),
+    analysis?.optimizationStatus === 'optimized' ? timestamp : video.optimizedAt || null,
+    timestamp,
+    video.id
+  );
+}
+
 function getPlaylistWithItems(id, req) {
   const playlist = db.prepare('SELECT * FROM playlists WHERE id = ?').get(id);
   if (!playlist) return null;
@@ -73,7 +188,8 @@ function getPlaylistWithItems(id, req) {
   const items = db.prepare(`
     SELECT pi.*, v.title, v.filename, v.originalName, v.mimeType, v.size, v.duration,
       v.videoCodec, v.width, v.height, v.fps, v.bitrate, v.tvReady, v.optimizationStatus,
-      v.optimizationMessage, v.optimizedAt, v.thumbnailFilename
+      v.optimizationMessage, v.compatibilityStatus, v.compatibilityIssues,
+      v.optimizedAt, v.thumbnailFilename
     FROM playlist_items pi
     JOIN videos v ON v.id = pi.videoId
     WHERE pi.playlistId = ?
@@ -107,6 +223,8 @@ function getPlaylistWithItems(id, req) {
         tvReady: item.tvReady,
         optimizationStatus: item.optimizationStatus,
         optimizationMessage: item.optimizationMessage,
+        compatibilityStatus: item.compatibilityStatus,
+        compatibilityIssues: item.compatibilityIssues,
         optimizedAt: item.optimizedAt,
         thumbnailFilename: item.thumbnailFilename,
         createdAt: item.createdAt,
@@ -182,6 +300,37 @@ export function createApp() {
     })
   );
 
+  app.use('/media', (req, res, next) => {
+    const screenKey = String(req.query.screen || req.query.screenKey || '').slice(0, 120);
+    if (!screenKey) return next();
+
+    const startedAt = Date.now();
+    res.on('finish', () => {
+      if (!shouldLogMediaRequest(screenKey, req.query.item, res.statusCode)) return;
+      insertPlayerEvent({
+        screenKey,
+        level: res.statusCode >= 400 ? 'warn' : 'info',
+        type: 'media_request',
+        message: res.statusCode === 206
+          ? 'The TV requested a video segment and the server returned 206 Partial Content.'
+          : 'The TV requested a media file.',
+        details: {
+          statusCode: res.statusCode,
+          method: req.method,
+          path: req.path,
+          range: req.get('range') || null,
+          contentRange: res.getHeader('Content-Range') || null,
+          contentLength: res.getHeader('Content-Length') || null,
+          itemId: req.query.item || null,
+          ipAddress: requestIp(req),
+          elapsedMs: Date.now() - startedAt,
+          userAgent: req.get('user-agent') || ''
+        }
+      });
+    });
+    return next();
+  });
+
   app.use('/media', express.static(config.mediaDir, {
     setHeaders(res) {
       res.setHeader('Cache-Control', 'public, max-age=604800, immutable, no-transform');
@@ -219,22 +368,56 @@ export function createApp() {
 
   app.get('/api/player/status', requireAuth, (req, res) => {
     const rows = db.prepare(`
-      SELECT s.id, s.name, s.key, s.assignedPlaylistId, p.name AS playlistName,
-        h.status, h.currentItemId, h.currentTitle, h.userAgent, h.appVersion, h.lastSeenAt
+      SELECT s.id, s.name, s.key, s.assignedPlaylistId, s.playbackProfile, s.objectFit, s.blobPlayback,
+        p.name AS playlistName,
+        h.status, h.currentItemId, h.currentTitle, h.currentVideoUrl, h.playbackProfile AS activePlaybackProfile,
+        h.ipAddress, h.userAgent, h.appVersion, h.lastSeenAt
       FROM screens s
       LEFT JOIN playlists p ON p.id = s.assignedPlaylistId
       LEFT JOIN player_heartbeats h ON h.screenKey = s.key
       ORDER BY s.createdAt ASC
     `).all();
+    const latestEvent = db.prepare(`
+      SELECT level, type, message, details, createdAt
+      FROM player_events
+      WHERE screenKey = ?
+      ORDER BY createdAt DESC
+      LIMIT 1
+    `);
+    const latestProblem = db.prepare(`
+      SELECT level, type, message, details, createdAt
+      FROM player_events
+      WHERE screenKey = ? AND level IN ('warn', 'error')
+      ORDER BY createdAt DESC
+      LIMIT 1
+    `);
+    const currentVideo = db.prepare(`
+      SELECT v.title, v.videoCodec, v.width, v.height, v.fps, v.bitrate,
+        v.tvReady, v.optimizationStatus, v.optimizationMessage,
+        v.compatibilityStatus, v.compatibilityIssues
+      FROM playlist_items pi
+      JOIN videos v ON v.id = pi.videoId
+      WHERE pi.id = ?
+    `);
     const now = Date.now();
     res.json({
       screens: rows.map((row) => {
         const lastSeenMs = row.lastSeenAt ? Date.parse(row.lastSeenAt) : null;
         const secondsSinceSeen = lastSeenMs ? Math.round((now - lastSeenMs) / 1000) : null;
+        const event = latestEvent.get(row.key);
+        const problem = latestProblem.get(row.key);
+        const video = row.currentItemId ? currentVideo.get(row.currentItemId) : null;
         return {
-          ...row,
+          ...mapScreen(row, req),
           isOnline: secondsSinceSeen !== null && secondsSinceSeen <= 90,
-          secondsSinceSeen
+          secondsSinceSeen,
+          latestEvent: event ? { ...event, details: parseDetails(event.details) } : null,
+          latestProblem: problem ? { ...problem, details: parseDetails(problem.details) } : null,
+          currentVideo: video ? {
+            ...video,
+            tvReady: Boolean(video.tvReady),
+            compatibilityIssues: parseIssues(video.compatibilityIssues)
+          } : null
         };
       })
     });
@@ -242,17 +425,19 @@ export function createApp() {
 
   app.get('/api/desktop/screens', (req, res) => {
     const screens = db.prepare(`
-      SELECT s.id, s.name, s.key, s.assignedPlaylistId, p.name AS playlistName
+      SELECT s.id, s.name, s.key, s.assignedPlaylistId, s.playbackProfile, s.objectFit, s.blobPlayback,
+        p.name AS playlistName
       FROM screens s
       LEFT JOIN playlists p ON p.id = s.assignedPlaylistId
       ORDER BY s.createdAt ASC
     `).all();
     res.json({
-      screens: screens.map((screen) => ({
-        ...screen,
-        playerUrl: buildPlayerUrl(req, screen.key)
-      }))
+      screens: screens.map((screen) => mapScreen(screen, req))
     });
+  });
+
+  app.get('/api/player/profiles', requireAuth, (_req, res) => {
+    res.json({ profiles: listTvProfiles() });
   });
 
   app.get('/api/player/events', requireAuth, (req, res) => {
@@ -283,7 +468,9 @@ export function createApp() {
 
     const items = playlist
       ? db.prepare(`
-          SELECT pi.id, pi.sortOrder, v.title, v.filename
+          SELECT pi.id, pi.sortOrder, v.title, v.filename, v.mimeType, v.size, v.duration,
+            v.videoCodec, v.width, v.height, v.fps, v.bitrate, v.tvReady,
+            v.optimizationStatus, v.optimizationMessage, v.compatibilityStatus, v.compatibilityIssues
           FROM playlist_items pi
           JOIN videos v ON v.id = pi.videoId
           WHERE pi.playlistId = ? AND pi.enabled = 1
@@ -292,13 +479,35 @@ export function createApp() {
       : [];
 
     return res.json({
-      screen: { id: screen.id, name: screen.name, key: screen.key },
+      screen: {
+        id: screen.id,
+        name: screen.name,
+        key: screen.key,
+        playbackProfile: normalizeTvProfile(screen.playbackProfile),
+        objectFit: normalizeObjectFit(screen.objectFit),
+        blobPlayback: normalizeBlobPlayback(screen.blobPlayback)
+      },
+      ...buildPlayerSettings(screen),
       playlist: playlist ? { id: playlist.id, name: playlist.name, updatedAt: playlist.updatedAt } : null,
       items: items.map((item) => ({
         id: item.id,
         title: item.title,
-        url: buildRequestMediaUrl(req, item.filename),
-        sortOrder: item.sortOrder
+        url: mediaUrlForPlayer(req, item.filename, screen.key, item.id),
+        directUrl: buildRequestMediaUrl(req, item.filename),
+        sortOrder: item.sortOrder,
+        duration: item.duration,
+        mimeType: item.mimeType,
+        size: item.size,
+        videoCodec: item.videoCodec,
+        width: item.width,
+        height: item.height,
+        fps: item.fps,
+        bitrate: item.bitrate,
+        tvReady: Boolean(item.tvReady),
+        optimizationStatus: item.optimizationStatus || 'unknown',
+        optimizationMessage: item.optimizationMessage || null,
+        compatibilityStatus: item.compatibilityStatus || 'unknown',
+        compatibilityIssues: parseIssues(item.compatibilityIssues)
       }))
     });
   });
@@ -311,9 +520,10 @@ export function createApp() {
     db.prepare(`
       INSERT INTO player_heartbeats (
         screenKey, screenId, status, playlistId, playlistName, currentItemId,
-        currentTitle, userAgent, appVersion, lastSeenAt, updatedAt
+        currentTitle, currentVideoUrl, playbackProfile, ipAddress, userAgent, appVersion,
+        lastSeenAt, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(screenKey) DO UPDATE SET
         screenId = excluded.screenId,
         status = excluded.status,
@@ -321,6 +531,9 @@ export function createApp() {
         playlistName = excluded.playlistName,
         currentItemId = excluded.currentItemId,
         currentTitle = excluded.currentTitle,
+        currentVideoUrl = excluded.currentVideoUrl,
+        playbackProfile = excluded.playbackProfile,
+        ipAddress = excluded.ipAddress,
         userAgent = excluded.userAgent,
         appVersion = excluded.appVersion,
         lastSeenAt = excluded.lastSeenAt,
@@ -333,6 +546,9 @@ export function createApp() {
       payload.playlistName || null,
       payload.currentItemId || null,
       payload.currentTitle || null,
+      payload.currentVideoUrl || null,
+      payload.playbackProfile || normalizeTvProfile(screen.playbackProfile),
+      requestIp(req),
       String(req.get('user-agent') || '').slice(0, 400),
       String(payload.appVersion || '').slice(0, 40),
       timestamp,
@@ -344,27 +560,21 @@ export function createApp() {
   app.post('/api/player/:screenKey/events', (req, res) => {
     const screen = db.prepare('SELECT id FROM screens WHERE key = ?').get(req.params.screenKey);
     if (!screen) return res.status(404).json({ error: 'Pantalla no encontrada.' });
-    const timestamp = nowIso();
     const payload = req.body || {};
-    db.prepare(`
-      INSERT INTO player_events (id, screenKey, level, type, message, details, createdAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      createId('evt'),
-      req.params.screenKey,
-      String(payload.level || 'info').slice(0, 20),
-      String(payload.type || 'player').slice(0, 60),
-      String(payload.message || 'Evento del reproductor').slice(0, 400),
-      payload.details ? JSON.stringify(payload.details).slice(0, 3000) : null,
-      timestamp
-    );
+    insertPlayerEvent({
+      screenKey: req.params.screenKey,
+      level: payload.level || 'info',
+      type: payload.type || 'player',
+      message: payload.message || 'Evento del reproductor',
+      details: { ...(payload.details || {}), ipAddress: requestIp(req) }
+    });
     res.status(201).json({ ok: true });
   });
 
   app.get('/api/screens/:key/player-config', (req, res) => {
-    const screen = db.prepare('SELECT id, name, key, assignedPlaylistId, createdAt, updatedAt FROM screens WHERE key = ?').get(req.params.key);
+    const screen = db.prepare('SELECT * FROM screens WHERE key = ?').get(req.params.key);
     if (!screen) return res.status(404).json({ error: 'Pantalla no encontrada.' });
-    res.json({ screen });
+    res.json({ screen: mapScreen(screen, req), ...buildPlayerSettings(screen) });
   });
 
   app.get('/api/videos', requireAuth, (req, res) => {
@@ -430,6 +640,8 @@ export function createApp() {
       tvReady: analysis?.tvReady ? 1 : 0,
       optimizationStatus: analysis?.optimizationStatus || 'unknown',
       optimizationMessage: analysis?.optimizationMessage || null,
+      compatibilityStatus: analysis?.compatibilityStatus || 'unknown',
+      compatibilityIssues: JSON.stringify(analysis?.compatibilityIssues || []),
       optimizedAt: analysis?.optimizationStatus === 'optimized' ? timestamp : null,
       thumbnailFilename: thumbnailFile ? `thumbnails/${thumbnailFile.filename}` : null,
       createdAt: timestamp,
@@ -439,15 +651,67 @@ export function createApp() {
       INSERT INTO videos (
         id, title, filename, originalName, mimeType, size, duration, videoCodec, width, height,
         fps, bitrate, tvReady, optimizationStatus, optimizationMessage, optimizedAt,
-        thumbnailFilename, createdAt, updatedAt
+        compatibilityStatus, compatibilityIssues, thumbnailFilename, createdAt, updatedAt
       )
       VALUES (
         @id, @title, @filename, @originalName, @mimeType, @size, @duration, @videoCodec, @width, @height,
         @fps, @bitrate, @tvReady, @optimizationStatus, @optimizationMessage, @optimizedAt,
-        @thumbnailFilename, @createdAt, @updatedAt
+        @compatibilityStatus, @compatibilityIssues, @thumbnailFilename, @createdAt, @updatedAt
       )
     `).run(video);
     res.status(201).json({ video: mapVideo(video, req) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/videos/:id/analyze', requireAuth, async (req, res, next) => {
+    try {
+      const video = db.prepare('SELECT * FROM videos WHERE id = ?').get(req.params.id);
+      if (!video) return res.status(404).json({ error: 'Video no encontrado.' });
+      const filePath = path.join(config.mediaDir, video.filename);
+      const analysis = await analyzeVideo(filePath);
+      const timestamp = nowIso();
+      updateVideoRowFromAnalysis(video, {
+        filename: video.filename,
+        mimeType: video.mimeType,
+        size: video.size
+      }, analysis, timestamp);
+      res.json({ video: mapVideo(db.prepare('SELECT * FROM videos WHERE id = ?').get(video.id), req) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/videos/:id/optimize', requireAuth, async (req, res, next) => {
+    try {
+      const video = db.prepare('SELECT * FROM videos WHERE id = ?').get(req.params.id);
+      if (!video) return res.status(404).json({ error: 'Video no encontrado.' });
+
+      const sourcePath = path.join(config.mediaDir, video.filename);
+      if (!fs.existsSync(sourcePath)) return res.status(404).json({ error: 'No se encontro el archivo de video en disco.' });
+
+      const base = path.parse(video.filename).name.replace(/-tv(?:-\d+)?$/, '');
+      const optimizedFilename = `${base}-tv-${Date.now()}.mp4`;
+      const optimizedPath = path.join(config.mediaDir, optimizedFilename);
+      await optimizeVideoForTv(sourcePath, optimizedPath);
+      const stats = fs.statSync(optimizedPath);
+      const analysis = await analyzeVideo(optimizedPath);
+      analysis.tvReady = true;
+      analysis.optimizationStatus = 'optimized';
+      analysis.optimizationMessage = 'Video optimizado para Smart TV.';
+      analysis.compatibilityStatus = 'compatible';
+      analysis.compatibilityIssues = [];
+
+      const timestamp = nowIso();
+      updateVideoRowFromAnalysis(video, {
+        filename: optimizedFilename,
+        mimeType: 'video/mp4',
+        size: stats.size
+      }, analysis, timestamp);
+
+      if (video.filename !== optimizedFilename) fs.rmSync(sourcePath, { force: true });
+      res.json({ video: mapVideo(db.prepare('SELECT * FROM videos WHERE id = ?').get(video.id), req) });
     } catch (error) {
       next(error);
     }
@@ -477,10 +741,7 @@ export function createApp() {
       ORDER BY s.createdAt ASC
     `).all();
     res.json({
-      screens: screens.map((screen) => ({
-        ...screen,
-        playerUrl: buildPlayerUrl(req, screen.key)
-      }))
+      screens: screens.map((screen) => mapScreen(screen, req))
     });
   });
 
@@ -492,13 +753,16 @@ export function createApp() {
     if (assignedPlaylistId && !db.prepare('SELECT id FROM playlists WHERE id = ?').get(assignedPlaylistId)) {
       return res.status(400).json({ error: 'La playlist asignada no existe.' });
     }
+    const playbackProfile = normalizeTvProfile(req.body?.playbackProfile);
+    const objectFit = normalizeObjectFit(req.body?.objectFit);
+    const blobPlayback = normalizeBlobPlayback(req.body?.blobPlayback);
     const timestamp = nowIso();
-    const screen = { id: createId('scr'), name, key, assignedPlaylistId, createdAt: timestamp, updatedAt: timestamp };
+    const screen = { id: createId('scr'), name, key, assignedPlaylistId, playbackProfile, objectFit, blobPlayback, createdAt: timestamp, updatedAt: timestamp };
     db.prepare(`
-      INSERT INTO screens (id, name, key, assignedPlaylistId, createdAt, updatedAt)
-      VALUES (@id, @name, @key, @assignedPlaylistId, @createdAt, @updatedAt)
+      INSERT INTO screens (id, name, key, assignedPlaylistId, playbackProfile, objectFit, blobPlayback, createdAt, updatedAt)
+      VALUES (@id, @name, @key, @assignedPlaylistId, @playbackProfile, @objectFit, @blobPlayback, @createdAt, @updatedAt)
     `).run(screen);
-    res.status(201).json({ screen });
+    res.status(201).json({ screen: mapScreen(screen, req) });
   });
 
   app.put('/api/screens/:id', requireAuth, (req, res) => {
@@ -510,11 +774,14 @@ export function createApp() {
     if (assignedPlaylistId && !db.prepare('SELECT id FROM playlists WHERE id = ?').get(assignedPlaylistId)) {
       return res.status(400).json({ error: 'La playlist asignada no existe.' });
     }
+    const playbackProfile = normalizeTvProfile(req.body?.playbackProfile || existing.playbackProfile);
+    const objectFit = normalizeObjectFit(req.body?.objectFit || existing.objectFit);
+    const blobPlayback = normalizeBlobPlayback(req.body?.blobPlayback || existing.blobPlayback);
     const updatedAt = nowIso();
     db.prepare(`
-      UPDATE screens SET name = ?, key = ?, assignedPlaylistId = ?, updatedAt = ? WHERE id = ?
-    `).run(name, key, assignedPlaylistId, updatedAt, existing.id);
-    res.json({ screen: db.prepare('SELECT * FROM screens WHERE id = ?').get(existing.id) });
+      UPDATE screens SET name = ?, key = ?, assignedPlaylistId = ?, playbackProfile = ?, objectFit = ?, blobPlayback = ?, updatedAt = ? WHERE id = ?
+    `).run(name, key, assignedPlaylistId, playbackProfile, objectFit, blobPlayback, updatedAt, existing.id);
+    res.json({ screen: mapScreen(db.prepare('SELECT * FROM screens WHERE id = ?').get(existing.id), req) });
   });
 
   app.delete('/api/screens/:id', requireAuth, (req, res) => {
@@ -582,8 +849,14 @@ export function createApp() {
     const playlist = db.prepare('SELECT * FROM playlists WHERE id = ?').get(req.params.id);
     if (!playlist) return res.status(404).json({ error: 'Playlist no encontrada.' });
     const videoId = requireText(req.body?.videoId, 'El video');
-    if (!db.prepare('SELECT id FROM videos WHERE id = ?').get(videoId)) {
+    const video = db.prepare('SELECT id, tvReady, optimizationStatus, optimizationMessage FROM videos WHERE id = ?').get(videoId);
+    if (!video) {
       return res.status(400).json({ error: 'El video seleccionado no existe.' });
+    }
+    if (!video.tvReady && req.body?.allowUnoptimized !== true) {
+      return res.status(400).json({
+        error: video.optimizationMessage || 'Este video necesita optimizarse antes de anadirlo a una playlist de TV.'
+      });
     }
     const maxOrder = db.prepare('SELECT COALESCE(MAX(sortOrder), 0) AS maxOrder FROM playlist_items WHERE playlistId = ?').get(playlist.id).maxOrder;
     const timestamp = nowIso();

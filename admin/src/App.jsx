@@ -230,22 +230,25 @@ function AdminShell({ user, onLogout, error, setError }) {
   const [screens, setScreens] = useState([]);
   const [playlists, setPlaylists] = useState([]);
   const [playerStatus, setPlayerStatus] = useState([]);
+  const [tvProfiles, setTvProfiles] = useState([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState('');
   const [selectedPlaylist, setSelectedPlaylist] = useState(null);
   const [notice, setNotice] = useState('');
 
   async function loadData(playlistId = selectedPlaylistId) {
     setError('');
-    const [videosData, screensData, playlistsData, statusData] = await Promise.all([
+    const [videosData, screensData, playlistsData, statusData, profilesData] = await Promise.all([
       api('/api/videos'),
       api('/api/screens'),
       api('/api/playlists'),
-      api('/api/player/status').catch(() => ({ screens: [] }))
+      api('/api/player/status').catch(() => ({ screens: [] })),
+      api('/api/player/profiles').catch(() => ({ profiles: [] }))
     ]);
     setVideos(videosData.videos);
     setScreens(screensData.screens);
     setPlaylists(playlistsData.playlists);
     setPlayerStatus(statusData.screens);
+    setTvProfiles(profilesData.profiles);
     const idToLoad = playlistId || playlistsData.playlists[0]?.id || '';
     setSelectedPlaylistId(idToLoad);
     if (idToLoad) {
@@ -285,6 +288,7 @@ function AdminShell({ user, onLogout, error, setError }) {
     screens,
     playlists,
     playerStatus,
+    tvProfiles,
     selectedPlaylist,
     selectedPlaylistId,
     setSelectedPlaylistId,
@@ -405,8 +409,14 @@ function StatusBadge({ status }) {
 function VideoTvBadge({ video }) {
   if (video.optimizationStatus === 'optimized') return <span className="status online">Optimizado TV</span>;
   if (video.tvReady) return <span className="status online">Listo TV</span>;
+  if (video.compatibilityStatus === 'unsupported') return <span className="status error">No compatible</span>;
   if (video.optimizationStatus === 'needs_optimization') return <span className="status stale">Optimizar</span>;
   return <span className="status offline">Sin analizar</span>;
+}
+
+function formatCompatibilityIssues(video) {
+  if (!video.compatibilityIssues?.length) return video.optimizationMessage || 'Sin avisos de compatibilidad.';
+  return video.compatibilityIssues.map((issue) => issue.message || issue.code).join(' ');
 }
 
 function Videos({ videos, loadData, setError, setNotice }) {
@@ -474,6 +484,20 @@ function Videos({ videos, loadData, setError, setNotice }) {
     }
   }
 
+  async function optimize(id) {
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/api/videos/${id}/optimize`, { method: 'POST' });
+      setNotice('Video optimizado para TV.');
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
       <section className="panel">
@@ -493,18 +517,21 @@ function Videos({ videos, loadData, setError, setNotice }) {
         <h2>Videos subidos</h2>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Miniatura</th><th>Titulo</th><th>Estado TV</th><th>Detalles</th><th>Duracion</th><th>Tamano</th><th>URL</th><th></th></tr></thead>
+            <thead><tr><th>Miniatura</th><th>Titulo</th><th>Estado TV</th><th>Detalles</th><th>Duracion</th><th>Tamano</th><th>URL</th><th>Acciones</th></tr></thead>
             <tbody>
               {videos.map((video) => (
                 <tr key={video.id}>
                   <td>{video.thumbnailUrl ? <img className="thumb" src={video.thumbnailUrl} alt="" /> : <span className="thumb placeholder">Sin imagen</span>}</td>
                   <td>{video.title}</td>
                   <td><VideoTvBadge video={video} /></td>
-                  <td><span className="spec-line">{formatVideoSpecs(video)}</span><small>{video.optimizationMessage || video.originalName}</small></td>
+                  <td><span className="spec-line">{formatVideoSpecs(video)}</span><small>{formatCompatibilityIssues(video)}</small></td>
                   <td>{formatDuration(video.duration)}</td>
                   <td>{formatSize(video.size)}</td>
                   <td><a href={video.url} target="_blank">Abrir</a></td>
-                  <td><button className="danger" onClick={() => remove(video.id)}>Eliminar</button></td>
+                  <td className="actions-cell">
+                    {!video.tvReady && <button disabled={busy} onClick={() => optimize(video.id)}>Optimizar para TV</button>}
+                    <button className="danger" onClick={() => remove(video.id)}>Eliminar</button>
+                  </td>
                 </tr>
               ))}
               {!videos.length && <tr><td colSpan="8">Todavia no hay videos.</td></tr>}
@@ -516,21 +543,27 @@ function Videos({ videos, loadData, setError, setNotice }) {
   );
 }
 
-function Screens({ screens, playlists, playerStatus, loadData, setError, setNotice }) {
+function Screens({ screens, playlists, playerStatus, tvProfiles, loadData, setError, setNotice }) {
   const [name, setName] = useState('');
   const [key, setKey] = useState('');
   const [assignedPlaylistId, setAssignedPlaylistId] = useState('');
+  const [playbackProfile, setPlaybackProfile] = useState('samsung-tizen');
+  const [objectFit, setObjectFit] = useState('cover');
+  const [blobPlayback, setBlobPlayback] = useState('auto');
 
   async function create(event) {
     event.preventDefault();
     try {
       await api('/api/screens', {
         method: 'POST',
-        body: JSON.stringify({ name, key, assignedPlaylistId: assignedPlaylistId || null })
+        body: JSON.stringify({ name, key, assignedPlaylistId: assignedPlaylistId || null, playbackProfile, objectFit, blobPlayback })
       });
       setName('');
       setKey('');
       setAssignedPlaylistId('');
+      setPlaybackProfile('samsung-tizen');
+      setObjectFit('cover');
+      setBlobPlayback('auto');
       await loadData();
     } catch (err) {
       setError(err.message);
@@ -563,7 +596,7 @@ function Screens({ screens, playlists, playerStatus, loadData, setError, setNoti
     <>
       <section className="panel">
         <h2>Nueva pantalla</h2>
-        <form className="form-grid" onSubmit={create}>
+        <form className="form-grid screen-form" onSubmit={create}>
           <label>Nombre<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Display Lobby" /></label>
           <label>Key<input value={key} onChange={(event) => setKey(event.target.value)} placeholder="display-lobby" /></label>
           <label>Playlist
@@ -572,8 +605,28 @@ function Screens({ screens, playlists, playerStatus, loadData, setError, setNoti
               {playlists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.name}</option>)}
             </select>
           </label>
+          <label>Perfil TV
+            <select value={playbackProfile} onChange={(event) => setPlaybackProfile(event.target.value)}>
+              {!tvProfiles.length && <option value="samsung-tizen">Samsung Tizen / MagicInfo / URL Launcher</option>}
+              {tvProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
+            </select>
+          </label>
+          <label>Ajuste de video
+            <select value={objectFit} onChange={(event) => setObjectFit(event.target.value)}>
+              <option value="cover">Cover: llenar pantalla</option>
+              <option value="contain">Contain: no recortar</option>
+            </select>
+          </label>
+          <label>Modo blob
+            <select value={blobPlayback} onChange={(event) => setBlobPlayback(event.target.value)}>
+              <option value="auto">Segun perfil</option>
+              <option value="disabled">Desactivado</option>
+              <option value="enabled">Activado solo si hace falta</option>
+            </select>
+          </label>
           <button className="primary">Crear pantalla</button>
         </form>
+        <p className="helper-text">El modo blob puede ayudar en algunas Samsung antiguas, pero consume mucha memoria con videos grandes. Para empezar, usa streaming directo.</p>
       </section>
       <section className="panel">
         <h2>Pantallas</h2>
@@ -585,13 +638,23 @@ function Screens({ screens, playlists, playerStatus, loadData, setError, setNoti
                 <div>
                   <strong>{screen.name}</strong>
                   <code>{screen.key}</code>
-                  <span>{screen.playlistName || 'Sin playlist asignada'}</span>
-                  <StatusBadge status={status} />
-                </div>
-                <select value={screen.assignedPlaylistId || ''} onChange={(event) => update(screen, { assignedPlaylistId: event.target.value || null })}>
+                <span>{screen.playlistName || 'Sin playlist asignada'}</span>
+                <small>{screen.playerProfile?.label || screen.playbackProfile} | {screen.objectFit} | blob {screen.blobPlayback}</small>
+                <StatusBadge status={status} />
+              </div>
+              <select value={screen.assignedPlaylistId || ''} onChange={(event) => update(screen, { assignedPlaylistId: event.target.value || null })}>
                   <option value="">Sin asignar</option>
                   {playlists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.name}</option>)}
-                </select>
+              </select>
+              <select value={screen.playbackProfile || 'samsung-tizen'} onChange={(event) => update(screen, { playbackProfile: event.target.value })}>
+                {!tvProfiles.length && <option value="samsung-tizen">Samsung Tizen / MagicInfo / URL Launcher</option>}
+                {tvProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
+              </select>
+              <select value={screen.blobPlayback || 'auto'} onChange={(event) => update(screen, { blobPlayback: event.target.value })}>
+                <option value="auto">Blob: perfil</option>
+                <option value="disabled">Blob: no</option>
+                <option value="enabled">Blob: si</option>
+              </select>
                 <button onClick={async () => {
                   const url = screen.playerUrl || `${API_BASE}/player/${screen.key}`;
                   const copied = await copyText(url);
@@ -743,7 +806,11 @@ function Playlists({ videos, playlists, selectedPlaylist, selectedPlaylistId, se
               <form className="inline-form" onSubmit={addVideo}>
                 <select value={videoId} onChange={(event) => setVideoId(event.target.value)}>
                   <option value="">Seleccionar video</option>
-                  {videos.map((video) => <option key={video.id} value={video.id}>{video.title}</option>)}
+                  {videos.map((video) => (
+                    <option key={video.id} value={video.id} disabled={!video.tvReady}>
+                      {video.title}{video.tvReady ? '' : ' - necesita optimizar'}
+                    </option>
+                  ))}
                 </select>
                 <button className="primary">Anadir</button>
               </form>
@@ -871,20 +938,39 @@ function Diagnostics({ setError, setNotice }) {
         </div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Estado</th><th>Pantalla</th><th>Playlist</th><th>Video actual</th><th>Ultima senal</th></tr></thead>
+            <thead>
+              <tr>
+                <th>TV conecta</th>
+                <th>Playlist</th>
+                <th>Video pedido</th>
+                <th>206 bytes</th>
+                <th>Codec</th>
+                <th>IP TV</th>
+                <th>Ultimo error</th>
+              </tr>
+            </thead>
             <tbody>
-              {status.map((screen) => (
-                <tr key={screen.key}>
-                  <td><StatusBadge status={screen} /></td>
-                  <td>{screen.name}</td>
-                  <td>{screen.playlistName || 'Sin asignar'}</td>
-                  <td>{screen.currentTitle || 'Sin datos'}</td>
-                  <td>{screen.lastSeenAt ? new Date(screen.lastSeenAt).toLocaleString() : 'Nunca'}</td>
-                </tr>
-              ))}
+              {status.map((screen) => {
+                const screenEvents = events.filter((event) => event.screenKey === screen.key);
+                const playlistEvent = screenEvents.find((event) => event.type === 'playlist_loaded');
+                const mediaEvent = screenEvents.find((event) => event.type === 'media_request');
+                const partialEvent = screenEvents.find((event) => event.type === 'media_request' && event.details?.statusCode === 206);
+                return (
+                  <tr key={screen.key}>
+                    <td><StatusBadge status={screen} /><small>{screen.name}</small></td>
+                    <td>{playlistEvent ? 'Descargada' : (screen.playlistName || 'Sin datos')}<small>{screen.playlistName || 'Sin asignar'}</small></td>
+                    <td>{mediaEvent ? 'Si' : 'Sin datos'}<small>{screen.currentVideoUrl || screen.currentTitle || 'Sin URL todavia'}</small></td>
+                    <td>{partialEvent ? 'Correcto' : 'Sin confirmar'}<small>{partialEvent?.details?.contentRange || 'Esperando peticion Range'}</small></td>
+                    <td>{screen.currentVideo ? formatVideoSpecs(screen.currentVideo) : 'Sin datos'}<small>{screen.currentVideo?.optimizationMessage || screen.currentVideo?.compatibilityStatus || ''}</small></td>
+                    <td>{screen.ipAddress || 'Sin datos'}<small>{screen.userAgent || ''}</small></td>
+                    <td>{screen.latestProblem?.message || 'Sin errores recientes'}<small>{screen.latestProblem ? `${screen.latestProblem.type} | ${new Date(screen.latestProblem.createdAt).toLocaleString()}` : ''}</small></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
+        <p className="helper-text">Para una TV sana deberias ver: conecta, playlist descargada, peticion de video y respuesta 206 Partial Content.</p>
       </section>
       {problemVideos.length > 0 && (
         <section className="panel">

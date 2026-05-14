@@ -2,32 +2,48 @@
 
 Baobab is an open-source local digital signage system for TVs, office screens, storefront displays and internal monitors.
 
-It is designed to run first on a local network without paid cloud services. A small Node/SQLite backend stores videos, screens and playlists; a React admin panel manages content; and a lightweight HTML player runs on Smart TVs or normal browsers.
+It runs on your own computer or local server: no paid cloud, no Firebase, no AWS requirement. Upload videos, create playlists, assign them to screens and open a player URL on each TV.
 
-## Features
+## What It Includes
 
-- Private admin panel with login.
-- Upload MP4/WebM videos.
-- Automatic video optimization for TV-friendly MP4 using ffmpeg.
+- Private web admin panel with login.
+- MP4/WebM upload.
+- Automatic TV-friendly video optimization with ffmpeg.
 - SQLite database.
-- Playlist creation, ordering and item enable/disable.
-- Multiple screens, each with its own public player URL.
-- Full-screen TV player with polling, local playlist cache and recovery watchdog.
-- Desktop app for Windows using Electron.
-- Local backups as ZIP files.
-- Works without Firebase, AWS or mandatory cloud hosting.
+- Playlists with ordering and enabled/disabled items.
+- Per-screen player URLs.
+- Per-screen TV compatibility profiles.
+- Full-screen HTML player for Smart TVs and browsers.
+- Playback heartbeat and diagnostics.
+- Local backups.
+- Optional Windows desktop app with an embedded admin panel.
+
+Uploaded videos are stored as files in `backend/storage/media`. They are not stored inside SQLite.
+
+## Screenshots
+
+Screenshots are not committed yet. Recommended screenshots for future releases:
+
+- Admin dashboard.
+- Video upload with compatibility status.
+- Playlist editor.
+- Screen settings with TV profiles.
+- TV player waiting screen.
+- Diagnostics page.
 
 ## Project Structure
 
-- `backend/`: Express API, SQLite database, media serving, auth and video processing.
-- `admin/`: React + Vite admin panel.
-- `tv-app/`: framework-free TV player and optional Tizen `config.xml`.
-- `desktop/`: Electron wrapper that starts the local backend and embeds the admin panel.
-- `ops/video/`: optional video optimization helper scripts.
+```text
+baobab/
+├── backend/   Express API, SQLite, auth, media serving, backups, video analysis
+├── admin/     React + Vite admin panel
+├── tv-app/    Framework-free TV player and Tizen config.xml
+├── desktop/   Electron Windows desktop wrapper
+├── ops/       Operational helper scripts
+└── .github/   CI, release workflow and issue templates
+```
 
-Uploaded videos are stored as files. They are not stored inside SQLite.
-
-## Quick Start
+## Quick Local Install
 
 Install dependencies:
 
@@ -35,7 +51,7 @@ Install dependencies:
 npm install
 ```
 
-Create backend config:
+Create backend configuration:
 
 ```powershell
 Copy-Item backend/.env.example backend/.env
@@ -47,13 +63,19 @@ On macOS/Linux:
 cp backend/.env.example backend/.env
 ```
 
-Edit `backend/.env` and set at least:
+Edit `backend/.env` and set:
 
 ```env
 ADMIN_USER=admin
 ADMIN_PASSWORD=change-this-password
 SESSION_SECRET=change-this-long-random-secret
 PUBLIC_BASE_URL=http://localhost:4000
+```
+
+If `backend/.env` does not exist, Baobab creates one automatically on first backend start and writes the generated password to:
+
+```text
+backend/storage/first-run-admin.txt
 ```
 
 Seed demo data:
@@ -86,7 +108,7 @@ The demo seed creates:
 - `Display 2` with key `display-2`
 - `Demo playlist`
 
-After uploading a video and adding it to a playlist, open:
+After uploading a video and adding it to a playlist, test the player:
 
 ```text
 http://localhost:4000/player/display-1
@@ -113,30 +135,22 @@ http://localhost:4000/admin
 http://localhost:4000/player/display-1
 ```
 
-For another device on the same network, replace `localhost` with the computer IP:
+For another device on the same network, replace `<SERVER_IP>` with the computer IP:
 
 ```text
-http://192.168.1.50:4000/admin
-http://192.168.1.50:4000/player/display-1
+http://<SERVER_IP>:4000/admin
+http://<SERVER_IP>:4000/player/display-1
 ```
 
-Set `PUBLIC_BASE_URL` in `backend/.env` to the LAN URL if you want generated player links to use that IP:
+Set `PUBLIC_BASE_URL` in `backend/.env` if generated links should use the LAN URL:
 
 ```env
-PUBLIC_BASE_URL=http://192.168.1.50:4000
+PUBLIC_BASE_URL=http://<SERVER_IP>:4000
 ```
 
 ## Windows Desktop App
 
-The Electron app starts or detects the backend, embeds the admin panel and provides simple controls for:
-
-- server status;
-- local IP detection;
-- TV URLs;
-- backups;
-- video folder access;
-- logs and diagnostics;
-- video optimization.
+The Electron app starts or detects the backend, embeds the admin panel and provides controls for local IP, TV URLs, backups, logs and diagnostics.
 
 Run in development:
 
@@ -159,52 +173,161 @@ Baobab-Setup-0.1.0.exe
 
 Generated installers should be uploaded to GitHub Releases, not committed to the repository.
 
-## TV Player Compatibility
+## Connecting a TV
 
-The player is intentionally plain HTML/CSS/JavaScript to maximize compatibility. It can run in:
+1. Start Baobab on the computer or local server.
+2. Open the admin panel.
+3. Create or choose a screen, for example `Display 1`.
+4. Choose the TV profile that best matches the device.
+5. Assign a playlist.
+6. Copy the player URL.
+7. Open that URL on the TV browser, URL launcher, MagicInfo, webOS browser or Android TV browser.
 
-- Samsung Tizen URL Launcher / Tizen Web App;
-- LG webOS browser or web app wrappers;
-- Android TV browsers;
-- Chromium/Edge/Firefox for testing;
-- any browser that supports `<video>`.
+Example:
 
-Important options live in `tv-app/js/config.js`:
-
-```js
-OBJECT_FIT: 'cover'
-SMART_TV_SAFE_MODE: true
-SINGLE_VIDEO_MODE: true
-PRELOAD_NEXT_VIDEO: false
-BLOB_PLAYBACK: true
+```text
+http://<SERVER_IP>:4000/player/display-1
 ```
 
-Recommended defaults:
+The TV must be on the same network and must be able to reach the server IP and port.
 
-- Use `cover` for full-screen display.
-- Use `contain` when videos must never be cropped: `/player/display-1?fit=contain`.
-- Keep safe mode enabled on older TVs.
-- Disable `BLOB_PLAYBACK` if TVs have little memory or videos are very large.
+## TV Compatibility Profiles
 
-## Video Recommendations
+Baobab supports per-screen profiles. You can change them in the admin under `Screens`.
 
-For best TV compatibility:
+| Profile | Use Case | Notes |
+| --- | --- | --- |
+| Samsung Tizen / MagicInfo / URL Launcher | Samsung commercial displays | Conservative direct streaming, one video element |
+| LG webOS | LG displays and webOS browsers | Direct playback without blob downloads |
+| Android TV / Chromium | Modern Android TV browsers | Allows light preloading |
+| Normal browser | Desktop testing | Uses browser-friendly preload |
+| Low-power TV | Older or weak devices | Minimal memory use, no preload |
+| Direct streaming | Large videos | Uses byte-range streaming from the server |
+| Optional blob mode | Some older TVs | Downloads each video first; can use too much memory on large videos |
 
-- MP4 container;
-- H.264 video;
-- AAC audio, even if silent;
-- 1920x1080 or lower;
-- 30 fps or lower;
-- constant or modest bitrate;
-- `faststart` enabled.
+Blob playback is intentionally configurable per screen. It can help some Samsung models, but direct streaming is safer for large files.
 
-Baobab can optimize videos automatically on upload when ffmpeg is available. The Windows desktop build bundles ffmpeg for this.
+Useful player query parameters:
+
+```text
+/player/display-1?fit=contain
+/player/display-1?blob=0
+/player/display-1?safe=1
+```
+
+## Preparing Videos
+
+Recommended format:
+
+- MP4 container.
+- H.264 video.
+- AAC audio, even if silent.
+- 1920x1080 or lower.
+- 30 fps or lower.
+- Moderate bitrate, ideally below 12 Mbps.
+- Faststart enabled.
+
+Baobab analyzes each upload and marks it as:
+
+- compatible;
+- needs optimization;
+- unsupported codec;
+- high bitrate;
+- 4K or over 1080p;
+- high or irregular FPS;
+- missing faststart;
+- HEVC/H.265 risk.
+
+Use the `Optimize for TV` button when a video is not compatible. The Windows desktop build includes ffmpeg.
 
 Manual optimization:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File ops/video/optimize-baobab-videos.ps1 -InputPath "C:\Videos"
 ```
+
+## Playback Diagnostics
+
+The admin diagnostics page helps answer the common question: "Why does it play on my computer but not on the TV?"
+
+For each screen it shows:
+
+- whether the TV is connecting;
+- whether the TV downloaded the playlist;
+- whether the TV requested the video URL;
+- whether the server returned `206 Partial Content`;
+- the detected codec/resolution/FPS/bitrate;
+- the TV IP address;
+- the last player error;
+- the real video URL used by the TV.
+
+For healthy playback, you normally want to see:
+
+```text
+TV connects -> playlist downloaded -> media request -> 206 Partial Content
+```
+
+## Troubleshooting TV Playback
+
+If the TV opens the player but does not play video:
+
+1. Make sure the URL uses `<SERVER_IP>`, not `localhost`.
+2. Open `http://<SERVER_IP>:4000/api/health` from another device.
+3. Open `http://<SERVER_IP>:4000/api/player/display-1` and check that it returns playlist items.
+4. Check Diagnostics in the admin.
+5. Confirm media requests return `206 Partial Content`.
+6. Optimize the video to H.264/AAC MP4.
+7. Try the `Direct streaming` or `Low-power TV` profile.
+8. Disable blob mode for large files.
+9. Clear the TV browser/app cache after player updates.
+
+If playback freezes after one video:
+
+- check that the playlist has more than one enabled item;
+- check Diagnostics for repeated `video_no_progress`, `video_stalled` or `video_play_failed`;
+- optimize or replace videos that appear repeatedly under warnings;
+- use the low-power profile on older TVs.
+
+## Environment Variables
+
+Backend:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `4000` | Backend port |
+| `HOST` | `0.0.0.0` | Bind address; use `0.0.0.0` for LAN access |
+| `ADMIN_USER` | generated/example | Admin username |
+| `ADMIN_PASSWORD` | generated/example | Admin password |
+| `SESSION_SECRET` | generated/example | Session signing secret |
+| `DATABASE_PATH` | `./storage/db/baobab.sqlite` | SQLite path |
+| `MEDIA_DIR` | `./storage/media` | Uploaded video folder |
+| `BACKUP_DIR` | `./storage/backups` | Backup folder |
+| `MAX_UPLOAD_MB` | `500` | Upload size limit |
+| `CORS_ORIGIN` | localhost Vite URLs | Admin dev origins |
+| `PUBLIC_BASE_URL` | empty/local | Base URL used when generating TV links |
+| `AUTO_OPTIMIZE_UPLOADS` | `true` | Optimize uploads automatically |
+
+Admin:
+
+| Variable | Description |
+| --- | --- |
+| `VITE_API_BASE_URL` | Optional backend URL for Vite development |
+
+## API Overview
+
+- `POST /api/auth/login`
+- `GET /api/videos`
+- `POST /api/videos/upload`
+- `POST /api/videos/:id/optimize`
+- `GET /api/screens`
+- `POST /api/screens`
+- `PUT /api/screens/:id`
+- `GET /api/player/:screenKey`
+- `POST /api/player/:screenKey/heartbeat`
+- `POST /api/player/:screenKey/events`
+- `GET /api/player/status`
+- `GET /api/player/events`
+- `POST /api/maintenance/backup`
 
 ## Tizen Setup
 
@@ -217,61 +340,53 @@ For a Samsung Tizen Web App:
 5. Set:
 
 ```js
-API_BASE_URL: 'http://192.168.1.50:4000',
+API_BASE_URL: 'http://<SERVER_IP>:4000',
 SCREEN_KEY: 'display-1'
 ```
 
 6. Build and install to the TV.
 
-For URL Launcher / browser mode, use:
+For URL Launcher, MagicInfo or browser mode, use:
 
 ```text
-http://192.168.1.50:4000/player/display-1
+http://<SERVER_IP>:4000/player/display-1
 ```
-
-## Troubleshooting
-
-If the TV opens the page but does not play video:
-
-- confirm the TV URL uses the server LAN IP, not `localhost`;
-- open `/api/player/display-1` from another device and check the returned video URL;
-- confirm the media URL responds with `206 Partial Content` and `Accept-Ranges: bytes`;
-- optimize the video to H.264/AAC MP4;
-- try `?fit=contain`;
-- try `?blob=0` if the TV has low memory;
-- clear the TV browser/app cache after player updates.
-
-If the admin cannot log in:
-
-- confirm the backend is running;
-- check `backend/.env`;
-- open `http://localhost:4000/api/health`;
-- verify `ADMIN_USER` and `ADMIN_PASSWORD`.
 
 ## Security Notes
 
-Baobab is designed for trusted local networks by default.
+Baobab is designed for trusted local networks.
 
 Before exposing it to the internet:
 
 - use HTTPS behind a reverse proxy;
 - change `ADMIN_PASSWORD`;
 - set a long random `SESSION_SECRET`;
-- review CORS settings;
-- avoid public write access to media folders.
+- restrict access to `/admin`;
+- review `CORS_ORIGIN`;
+- do not expose backup folders;
+- understand that the TV player endpoint is public by design inside the LAN.
 
-## Open Source Roadmap
+See `SECURITY.md`.
 
-Good future improvements:
+## Known Limitations
 
-- per-screen compatibility profiles;
-- first-run setup wizard;
-- stronger media validation with ffprobe;
-- documented Docker deployment;
-- better LG/webOS testing notes;
-- resumable/chunked uploads for very large files;
-- role-based users;
-- GitHub Actions CI and release automation.
+- Not a multi-tenant SaaS.
+- No advanced analytics.
+- No mobile app.
+- No DRM.
+- TV compatibility still depends on each TV browser/player engine.
+- Very large videos may still perform poorly on weak TVs unless optimized.
+- Blob playback can consume a lot of memory and should be used only when needed.
+
+## Contributing
+
+Pull requests are welcome. Please run:
+
+```bash
+npm run validate
+```
+
+See `CONTRIBUTING.md`.
 
 ## License
 

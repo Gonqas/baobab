@@ -194,6 +194,7 @@ function ensureEnv() {
   const env = readEnvWithoutEnsure();
   const ip = selectedIp || getPreferredIp();
   let changed = false;
+  let generatedPassword = '';
 
   function setDefault(key, value) {
     if (!env[key]) {
@@ -205,19 +206,24 @@ function ensureEnv() {
   setDefault('PORT', String(DEFAULT_PORT));
   env.HOST = '0.0.0.0';
   setDefault('ADMIN_USER', 'admin');
-  setDefault('ADMIN_PASSWORD', 'baobab-admin');
+  if (!env.ADMIN_PASSWORD) {
+    generatedPassword = crypto.randomBytes(12).toString('base64url');
+    env.ADMIN_PASSWORD = generatedPassword;
+    changed = true;
+  }
   setDefault('SESSION_SECRET', crypto.randomBytes(48).toString('hex'));
   setDefault('MAX_UPLOAD_MB', '500');
   setDefault('AUTO_OPTIMIZE_UPLOADS', 'true');
   setDefault('NODE_ENV', 'production');
   setDefault('BACKUP_ON_START', 'false');
 
-  if (['cambia-esta-contrasena', 'admin123'].includes(String(env.ADMIN_PASSWORD || '').trim())) {
-    env.ADMIN_PASSWORD = 'baobab-admin';
+  if (['cambia-esta-contrasena', 'change-this-password-before-use', 'admin123', 'baobab-admin'].includes(String(env.ADMIN_PASSWORD || '').trim())) {
+    generatedPassword = crypto.randomBytes(12).toString('base64url');
+    env.ADMIN_PASSWORD = generatedPassword;
     changed = true;
   }
 
-  if (['cambia-este-secreto-largo', 'dev-session-secret-change-me'].includes(String(env.SESSION_SECRET || '').trim())) {
+  if (['cambia-este-secreto-largo', 'change-this-long-random-secret', 'dev-session-secret-change-me'].includes(String(env.SESSION_SECRET || '').trim())) {
     env.SESSION_SECRET = crypto.randomBytes(48).toString('hex');
     changed = true;
   }
@@ -257,7 +263,18 @@ function ensureEnv() {
     changed = true;
   }
 
-  if (changed) writeEnv(env);
+  if (changed) {
+    writeEnv(env);
+    if (generatedPassword) {
+      const firstRunPath = path.join(app.getPath('userData'), 'first-run-admin.txt');
+      fs.writeFileSync(
+        firstRunPath,
+        `Baobab first-run login\n\nUser: ${env.ADMIN_USER || 'admin'}\nPassword: ${generatedPassword}\n\nChange this password from Settings before real use.\n`,
+        'utf8'
+      );
+      pushLog(`Se genero una contrasena inicial. Archivo: ${firstRunPath}`);
+    }
+  }
 
   fs.mkdirSync(path.dirname(resolveBackendPath(env.DATABASE_PATH || './storage/db/baobab.sqlite')), { recursive: true });
   fs.mkdirSync(resolveBackendPath(env.MEDIA_DIR || './storage/media'), { recursive: true });

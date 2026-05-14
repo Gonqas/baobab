@@ -31,6 +31,7 @@ export async function analyzeVideo(filePath) {
     const result = await runProcess(ffmpeg, ['-hide_banner', '-i', filePath], { allowFailure: true });
     const text = `${result.stderr}\n${result.stdout}`;
     const metadata = parseFfmpegInfo(text);
+    metadata.fastStart = detectFastStart(filePath);
     return tvAnalysisResult(metadata, true);
   } catch (error) {
     return tvAnalysisResult({}, false, `No se pudo analizar el video: ${error.message}`);
@@ -79,6 +80,10 @@ function parseFfmpegInfo(text) {
   const codecMatch = /Video:\s*([^,\s]+)/i.exec(videoLine);
   const sizeMatch = /,\s*(\d{2,5})x(\d{2,5})(?:\s|,|\[)/i.exec(videoLine);
   const fpsMatch = /,\s*([0-9.]+)\s*fps/i.exec(videoLine);
+  const tbrMatch = /,\s*([0-9.]+)\s*tbr/i.exec(videoLine);
+  const pixelFormatMatch = /,\s*(yuv[0-9a-z]+)/i.exec(videoLine);
+  const audioLine = String(text || '').split(/\r?\n/).find((line) => /Audio:/i.test(line)) || '';
+  const audioCodecMatch = /Audio:\s*([^,\s]+)/i.exec(audioLine);
 
   return {
     duration: durationMatch ? (Number(durationMatch[1]) * 3600) + (Number(durationMatch[2]) * 60) + Number(durationMatch[3]) : null,
@@ -86,30 +91,80 @@ function parseFfmpegInfo(text) {
     videoCodec: codecMatch ? codecMatch[1].toLowerCase() : null,
     width: sizeMatch ? Number(sizeMatch[1]) : null,
     height: sizeMatch ? Number(sizeMatch[2]) : null,
-    fps: fpsMatch ? Number(fpsMatch[1]) : null
+    fps: fpsMatch ? Number(fpsMatch[1]) : null,
+    tbr: tbrMatch ? Number(tbrMatch[1]) : null,
+    pixelFormat: pixelFormatMatch ? pixelFormatMatch[1].toLowerCase() : null,
+    audioCodec: audioCodecMatch ? audioCodecMatch[1].toLowerCase() : null
   };
 }
 
 function tvAnalysisResult(metadata, toolAvailable, forcedMessage) {
-  const reasons = [];
+  const issues = [];
   const codec = String(metadata.videoCodec || '').toLowerCase();
+  const audioCodec = String(metadata.audioCodec || '').toLowerCase();
 
-  if (!toolAvailable) reasons.push(forcedMessage || 'No se pudo analizar el video.');
-  if (codec && !['h264', 'avc1'].some((allowed) => codec.includes(allowed))) reasons.push('Codec no ideal para Smart TV.');
-  if (metadata.width && metadata.width > 1920) reasons.push('Resolucion superior a 1080p.');
-  if (metadata.height && metadata.height > 1080) reasons.push('Resolucion superior a 1080p.');
-  if (metadata.fps && metadata.fps > 30.5) reasons.push('FPS superior a 30.');
-  if (metadata.bitrate && metadata.bitrate > 15000) reasons.push('Bitrate alto para red local/Smart TV.');
+  if (!toolAvailable) {
+    issues.push({ code: 'analysis_unavailable', severity: 'unknown', message: forcedMessage || 'No se pudo analizar el video.' });
+  }
+  if (codec && (codec.includes('hevc') || codec.includes('h265') || codec.includes('h.265'))) {
+    issues.push({ code: 'hevc_h265', severity: 'unsupported', message: 'HEVC/H.265 puede fallar en muchas TVs y navegadores.' });
+  } else if (codec && !['h264', 'avc1'].some((allowed) => codec.includes(allowed))) {
+    issues.push({ code: 'unsupported_codec', severity: 'unsupported', message: 'Codec no soportado de forma fiable. Usa H.264.' });
+  }
+  if (metadata.width && metadata.width >= 3840) issues.push({ code: '4k', severity: 'warning', message: 'Video 4K: puede provocar tirones o pantalla negra en TVs antiguas.' });
+  if (metadata.width && metadata.width > 1920) issues.push({ code: 'width_over_1080p', severity: 'warning', message: 'Anchura superior a 1080p.' });
+  if (metadata.height && metadata.height > 1080) issues.push({ code: 'height_over_1080p', severity: 'warning', message: 'Altura superior a 1080p.' });
+  if (metadata.fps && metadata.fps > 30.5) issues.push({ code: 'high_fps', severity: 'warning', message: 'FPS superior a 30.' });
+  if (metadata.fps && metadata.tbr && Math.abs(metadata.fps - metadata.tbr) > 1) {
+    issues.push({ code: 'possible_variable_fps', severity: 'warning', message: 'FPS posiblemente variable o irregular.' });
+  }
+  if (metadata.bitrate && metadata.bitrate > 12000) issues.push({ code: 'high_bitrate', severity: 'warning', message: 'Bitrate alto para red local o Smart TV.' });
+  if (metadata.fastStart === false) issues.push({ code: 'missing_faststart', severity: 'warning', message: 'El MP4 no parece tener faststart; puede tardar o fallar al arrancar.' });
+  if (metadata.pixelFormat && metadata.pixelFormat !== 'yuv420p') {
+    issues.push({ code: 'pixel_format', severity: 'warning', message: 'Formato de pixel menos compatible que yuv420p.' });
+  }
+  if (audioCodec && !['aac', 'mp3'].some((allowed) => audioCodec.includes(allowed))) {
+    issues.push({ code: 'audio_codec', severity: 'warning', message: 'Audio no ideal. AAC es lo mas compatible.' });
+  }
 
   const hasEnoughData = Boolean(metadata.videoCodec || metadata.width || metadata.height || metadata.fps || metadata.bitrate);
-  const tvReady = toolAvailable && hasEnoughData && reasons.length === 0;
+  const blockingIssues = issues.filter((issue) => issue.severity === 'unsupported' || issue.severity === 'warning');
+  const tvReady = toolAvailable && hasEnoughData && blockingIssues.length === 0;
+  const compatibilityStatus = !toolAvailable || !hasEnoughData
+    ? 'unknown'
+    : issues.some((issue) => issue.severity === 'unsupported')
+      ? 'unsupported'
+      : issues.length
+        ? 'needs_optimization'
+        : 'compatible';
 
   return {
     ...metadata,
     tvReady,
     optimizationStatus: tvReady ? 'ready' : 'needs_optimization',
-    optimizationMessage: tvReady ? 'Listo para Smart TV.' : (reasons.join(' ') || 'Conviene optimizar este video para Smart TV.')
+    compatibilityStatus,
+    compatibilityIssues: issues,
+    optimizationMessage: tvReady
+      ? 'Listo para Smart TV.'
+      : (issues.map((issue) => issue.message).join(' ') || 'Conviene optimizar este video para Smart TV.')
   };
+}
+
+function detectFastStart(filePath) {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const bufferSize = Math.min(fs.statSync(filePath).size, 1024 * 1024 * 2);
+    const buffer = Buffer.alloc(bufferSize);
+    fs.readSync(fd, buffer, 0, bufferSize, 0);
+    fs.closeSync(fd);
+    const header = buffer.toString('latin1');
+    const moovIndex = header.indexOf('moov');
+    const mdatIndex = header.indexOf('mdat');
+    if (moovIndex === -1 || mdatIndex === -1) return null;
+    return moovIndex < mdatIndex;
+  } catch (_error) {
+    return null;
+  }
 }
 
 function runProcess(command, args, options = {}) {

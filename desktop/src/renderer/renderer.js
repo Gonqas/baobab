@@ -219,6 +219,7 @@ function renderScreens() {
     card.innerHTML = `
       <strong></strong>
       <code></code>
+      <span class="screen-profile"></span>
       <div class="screen-actions">
         <button type="button" data-action="copy">Copiar URL</button>
         <button type="button" data-action="open" class="secondary">Probar</button>
@@ -226,6 +227,7 @@ function renderScreens() {
     `;
     card.querySelector('strong').textContent = screen.name || screen.key;
     card.querySelector('code').textContent = screen.url;
+    card.querySelector('.screen-profile').textContent = screen.playerProfile?.label || screen.playbackProfile || 'TV profile';
     card.querySelector('[data-action="copy"]').addEventListener('click', () => api.copyText(screen.url));
     card.querySelector('[data-action="open"]').addEventListener('click', () => api.openExternal(screen.url));
     els.screenList.appendChild(card);

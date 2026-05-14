@@ -11,12 +11,11 @@ window.BAOBAB_CONFIG = {
   // - 'contain': muestra todo el video sin deformar; puede dejar bandas negras.
   OBJECT_FIT: 'cover',
 
-  // Recomendado para Samsung Smart TV: evita tener dos MP4 cargados a la vez.
-  // Si se pone en false, el navegador de escritorio puede precargar el siguiente video.
+  // Defaults are conservative and can be overridden per screen from the admin panel.
   SMART_TV_SAFE_MODE: true,
   SINGLE_VIDEO_MODE: true,
   PRELOAD_NEXT_VIDEO: false,
-  BLOB_PLAYBACK: true,
+  BLOB_PLAYBACK: false,
   BLOB_DOWNLOAD_TIMEOUT_MS: 180000,
   TRANSITION_MS: 500,
 

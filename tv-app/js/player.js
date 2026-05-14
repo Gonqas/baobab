@@ -16,6 +16,7 @@
   var maxVideoRetries = Number(config.MAX_VIDEO_RETRIES || 6);
   var failureResetMs = Number(config.FAILURE_RESET_MS || 300000);
   var appVersion = String(config.APP_VERSION || 'baobab-player');
+  var activeProfile = 'local-default';
   var safeMode = resolveSafeMode();
   var singleVideoMode = safeMode && config.SINGLE_VIDEO_MODE !== false;
   var useBlobPlayback = resolveBlobPlayback();
@@ -56,7 +57,9 @@
     if (singleVideoMode && index > 0) {
       video.style.display = 'none';
       video.setAttribute('aria-hidden', 'true');
-      return;
+    } else {
+      video.style.display = '';
+      video.removeAttribute('aria-hidden');
     }
 
     video.controls = false;
@@ -194,7 +197,14 @@
     getJson(playerUrl())
       .then(function (data) {
         data = normalizePlaylist(data);
+        applyServerSettings(data);
         console.info('[Baobab] Playlist recibida:', data);
+        sendPlayerEvent('info', 'playlist_loaded', 'The TV connected and downloaded its playlist.', {
+          playlistId: data && data.playlist ? data.playlist.id : null,
+          itemCount: data && data.items ? data.items.length : 0,
+          profile: activeProfile,
+          settings: data ? data.settings : null
+        });
         sendHeartbeat('online', data);
 
         if (!isValidPlaylist(data)) {
@@ -259,6 +269,48 @@
     console.info('[Baobab] Reproduciendo playlist:', playlist.playlist);
     sendHeartbeat('online', playlist);
     playNextItem();
+  }
+
+  function applyServerSettings(data) {
+    if (!data || !data.settings) return;
+    var settings = data.settings || {};
+
+    activeProfile = data.profile && data.profile.id ? data.profile.id : activeProfile;
+    objectFit = getQueryParam('fit') || settings.objectFit || objectFit;
+    objectFit = String(objectFit).toLowerCase() === 'contain' ? 'contain' : 'cover';
+    var safeParam = getQueryParam('safe');
+    if (safeParam === '0') {
+      safeMode = false;
+    } else if (safeParam === '1') {
+      safeMode = true;
+    } else {
+      safeMode = typeof settings.smartTvSafeMode === 'boolean' ? settings.smartTvSafeMode : safeMode;
+    }
+    singleVideoMode = typeof settings.singleVideoMode === 'boolean' ? settings.singleVideoMode : singleVideoMode;
+    canPreloadNext = !safeMode && !singleVideoMode && settings.preloadNextVideo !== false;
+    var blobParam = getQueryParam('blob');
+    if (blobParam === '0') {
+      useBlobPlayback = false;
+    } else if (blobParam === '1') {
+      useBlobPlayback = true;
+    } else {
+      useBlobPlayback = typeof settings.blobPlayback === 'boolean' ? settings.blobPlayback : useBlobPlayback;
+    }
+    startTimeoutMs = Number(settings.startTimeoutMs || startTimeoutMs);
+    stallTimeoutMs = Number(settings.stallTimeoutMs || stallTimeoutMs);
+    noProgressTimeoutMs = Number(settings.noProgressTimeoutMs || noProgressTimeoutMs);
+
+    document.documentElement.style.setProperty('--fit-mode', objectFit);
+    videos.forEach(function (video, index) {
+      if (singleVideoMode && index > 0 && index !== activeVideoIndex) {
+        resetVideo(video);
+        video.style.display = 'none';
+        video.setAttribute('aria-hidden', 'true');
+      } else {
+        video.style.display = '';
+        video.removeAttribute('aria-hidden');
+      }
+    });
   }
 
   function playlistSignature(playlist) {
@@ -718,6 +770,11 @@
 
   function setVideoSource(video, url) {
     video.dataset.originalSrc = url || '';
+    sendPlayerEvent('info', 'video_source_selected', 'The player selected a video URL.', {
+      url: url,
+      blobPlayback: useBlobPlayback,
+      profile: activeProfile
+    });
 
     if (!useBlobPlayback) {
       video.src = url;
@@ -996,6 +1053,8 @@
       playlistName: playlist.playlist ? playlist.playlist.name : null,
       currentItemId: activeItem ? activeItem.id : null,
       currentTitle: activeItem ? activeItem.title : null,
+      currentVideoUrl: activeItem ? activeItem.url : null,
+      playbackProfile: activeProfile,
       appVersion: appVersion
     };
     postJson(heartbeatUrl(), body).catch(function (error) {

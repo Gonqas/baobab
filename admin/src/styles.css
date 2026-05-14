@@ -93,6 +93,7 @@ code { background: #eef6f7; border-radius: 5px; padding: 0.2rem 0.4rem; word-bre
 .stat span { color: var(--muted); }
 .stat strong { font-size: 2rem; color: var(--navy); }
 .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 1rem; align-items: end; }
+.screen-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .upload-grid { grid-template-columns: 1.2fr 1.2fr 180px auto; }
 .inline-form { display: flex; gap: 0.75rem; align-items: center; }
 .table-wrap { overflow-x: auto; }
@@ -101,6 +102,7 @@ code { background: #eef6f7; border-radius: 5px; padding: 0.2rem 0.4rem; word-bre
 .status.online { color: var(--success); background: #e8f7ef; }
 .status.stale { color: var(--warning); background: #fff5dd; }
 .status.offline { color: var(--muted); background: #eef1f2; }
+.status.error { color: var(--danger); background: #fff0f0; }
 
 .thumb { width: 92px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: #e9eef0; display: block; }
 .thumb.placeholder { display: grid; place-items: center; color: var(--muted); font-size: 0.75rem; padding: 0.3rem; }
@@ -111,12 +113,13 @@ td small { display: block; color: var(--muted); line-height: 1.35; max-width: 36
 .upload-preview small { font-size: 0.78rem; }
 
 .screen-list, .playlist-list, .playlist-items, .backup-list, .event-list { display: grid; gap: 0.75rem; }
-.screen-row, .playlist-item { display: grid; grid-template-columns: 1fr minmax(210px, 260px) auto auto; gap: 0.75rem; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 0.9rem; }
+.screen-row, .playlist-item { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(180px, 230px) minmax(190px, 260px) minmax(120px, 150px) auto auto; gap: 0.75rem; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 0.9rem; }
 .screen-row > div, .playlist-item > div { display: grid; gap: 0.25rem; }
 .screen-row span, .playlist-item span, .playlist-list span { color: var(--muted); }
 .two-column { display: grid; grid-template-columns: 330px 1fr; gap: 1rem; align-items: start; }
 .playlist-list button { display: grid; gap: 0.25rem; text-align: left; }
 .playlist-item { grid-template-columns: 42px 92px 1fr auto auto auto auto; }
+.actions-cell { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .playlist-item[draggable="true"] { cursor: grab; }
 .playlist-item.disabled { opacity: 0.55; }
 .playlist-total { color: var(--navy-soft); font-weight: 700; margin: 0.35rem 0 0; }

@@ -1,4 +1,5 @@
 import { db, createId, nowIso } from './db.js';
+import { DEFAULT_TV_PROFILE } from './tvProfiles.js';
 
 export function seedInitialData() {
   const timestamp = nowIso();
@@ -25,6 +26,14 @@ export function seedInitialData() {
         INSERT INTO screens (id, name, key, assignedPlaylistId, createdAt, updatedAt)
         VALUES (?, ?, ?, ?, ?, ?)
       `).run(createId('scr'), screen.name, screen.key, demoPlaylist.id, timestamp, timestamp);
+    } else {
+      db.prepare(`
+        UPDATE screens
+        SET playbackProfile = COALESCE(playbackProfile, ?),
+            objectFit = COALESCE(objectFit, 'cover'),
+            blobPlayback = COALESCE(blobPlayback, 'auto')
+        WHERE key = ?
+      `).run(DEFAULT_TV_PROFILE, screen.key);
     }
   }
 }
